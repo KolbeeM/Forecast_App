@@ -464,8 +464,9 @@ with tab_backtest:
             for i, name in enumerate(R["board"]["Model"]):
                 if name in steps:
                     line(fig, steps.index, steps[name], name, COLORS[i % len(COLORS)])
-            fig.update_xaxes(title="Steps ahead")
-            st.plotly_chart(tidy(fig, "Average error by forecast step", 380), width="stretch")
+            tidy(fig, "Average error by forecast step (x: steps ahead)", 380)
+            fig.update_xaxes(dtick=max(1, int(horizon) // 6))
+            st.plotly_chart(fig, width="stretch")
         st.caption("Right: how fast each model's error grows the further ahead it forecasts. A flat line means "
                    "the model stays reliable at long horizons; a steep one means trust only its first few steps.")
 
