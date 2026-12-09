@@ -21,6 +21,8 @@ Forest, Gradient Boosting on lag features I built myself).
   improvement over the seasonal-naive benchmark; a combined plot and an actual-vs-forecast plot per model.
 - **Extras**
   - Tabs: Data & EDA, Model comparison, Future forecast, About
+  - Light and dark mode: follows the device setting, or pick one in the ⋮ menu (top right);
+    charts and tables are coloured to read well in both
   - EDA: ACF plot, trend/season/residual decomposition, ADF and KPSS stationarity tests with a
     plain-language verdict
   - Optional log transform

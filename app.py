@@ -68,8 +68,14 @@ def tidy(fig, title, height=380):
     return fig
 
 
+# Mid-gray reads well on both the light and the dark theme. Actual values are a
+# thick gray line, training history a thin faded one, forecasts coloured dots.
+INK = "#8a8a8a"                    # actual values
+MUTED = "rgba(138, 138, 138, 0.55)"  # training history
+
 # ------------------------------------------------------------------ sidebar
 st.sidebar.title("📈 Forecasting Studio")
+st.sidebar.caption("🌙 Dark mode: open the ⋮ menu (top right) and pick **Dark**.")
 st.sidebar.header("1. Data")
 source = st.sidebar.radio("Data source", ["Use a sample dataset", "Upload a CSV"], label_visibility="collapsed")
 try:
@@ -252,7 +258,7 @@ def results_tab() -> dict:
 
     st.subheader("Comparison table")
     st.dataframe(table.style.format({"RMSE": "{:,.2f}", "MAE": "{:,.2f}", "MAPE (%)": "{:.2f}"})
-                 .highlight_min(subset=["RMSE", "MAE", "MAPE (%)"], color="#c8e6c9"),
+                 .highlight_min(subset=["RMSE", "MAE", "MAPE (%)"], color="rgba(46, 160, 67, 0.35)"),
                  width="stretch", hide_index=True)
     st.caption("**RMSE** and **MAE** are in the units of the data (lower is better; RMSE punishes big misses more). "
                "**MAPE** is the average miss as a percentage of the actual value. "
@@ -261,8 +267,8 @@ def results_tab() -> dict:
     st.subheader("All models on the test period")
     fig = go.Figure()
     context = train.iloc[-max(3 * int(horizon), 2 * int(season)):]
-    line(fig, context.index, context.values, "Train", "gray")
-    line(fig, test.index, test.values, "Actual", "black", width=3)
+    line(fig, context.index, context.values, "Train", MUTED)
+    line(fig, test.index, test.values, "Actual", INK, width=3.5)
     for i, name in enumerate(table["Model"]):
         line(fig, test.index, forecasts[name]["forecast"], name, COLORS[i % len(COLORS)], dash="dot")
     st.plotly_chart(tidy(fig, "Actual vs forecast, all models", 450), width="stretch")
@@ -272,8 +278,8 @@ def results_tab() -> dict:
     for i, name in enumerate(table["Model"]):
         res = forecasts[name]
         fig = go.Figure()
-        line(fig, context.index, context.values, "Train", "gray")
-        line(fig, test.index, test.values, "Actual", "black", width=3)
+        line(fig, context.index, context.values, "Train", MUTED)
+        line(fig, test.index, test.values, "Actual", INK, width=3.5)
         if "lower" in res:
             band(fig, test.index, res["lower"], res["upper"], COLORS[i % len(COLORS)])
         line(fig, test.index, res["forecast"], "Forecast", COLORS[i % len(COLORS)], dash="dot")
@@ -314,7 +320,7 @@ with tab_future:
             idx = data.future_index(series.index, freq, int(horizon))
             fig = go.Figure()
             hist = series.iloc[-max(4 * int(horizon), 3 * int(season)):]
-            line(fig, hist.index, hist.values, "History", "black")
+            line(fig, hist.index, hist.values, "History", INK, width=2.5)
             if "lower" in res:
                 band(fig, idx, res["lower"], res["upper"], COLORS[1])
             line(fig, idx, res["forecast"], f"{pick} forecast", COLORS[1], dash="dot", width=3)
