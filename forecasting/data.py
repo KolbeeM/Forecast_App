@@ -139,7 +139,8 @@ def infer_frequency(idx: pd.DatetimeIndex) -> str | None:
         hours = round(days * 24)
         return "h" if hours == 1 else (f"{hours}h" if hours >= 1 else None)
     if round(days) == 1:
-        return "D"
+        # Trading-day data (stock prices) has no weekends: use business days.
+        return "B" if (idx.dayofweek < 5).all() else "D"
     if round(days) == 7:
         return f"W-{idx[0].day_name()[:3].upper()}"
     for lo, hi, start_code, end_code in [(27, 32, "MS", "ME"), (88, 93, "QS", "QE"), (360, 370, "YS", "YE")]:

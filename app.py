@@ -13,7 +13,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from forecasting import data, eda, metrics
+from forecasting import data, eda, metrics, stocks
 from forecasting.models import MODELS, run_model
 
 st.set_page_config(page_title="Forecasting Studio", page_icon="📈", layout="wide")
@@ -33,6 +33,12 @@ COLORS = ["#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b"]
 def read_file(content: bytes) -> pd.DataFrame:
     import io
     return data.load_csv(io.BytesIO(content))
+
+
+@st.cache_data(show_spinner=False, ttl=3600)
+def get_prices(ticker: str, period: str, interval: str) -> pd.DataFrame:
+    """Yahoo Finance prices, cached for an hour so reruns don't re-download."""
+    return stocks.fetch_prices(ticker, period, interval)
 
 
 @st.cache_data(show_spinner=False)
@@ -77,9 +83,20 @@ MUTED = "rgba(138, 138, 138, 0.55)"  # training history
 st.sidebar.title("📈 Forecasting Studio")
 st.sidebar.caption("🌙 Dark mode: open the ⋮ menu (top right) and pick **Dark**.")
 st.sidebar.header("1. Data")
-source = st.sidebar.radio("Data source", ["Use a sample dataset", "Upload a CSV"], label_visibility="collapsed")
+source = st.sidebar.radio("Data source", ["Use a sample dataset", "Upload a CSV", "Stock prices (Yahoo Finance)"],
+                          label_visibility="collapsed")
+is_stock = source.startswith("Stock")
 try:
-    if source == "Upload a CSV":
+    if is_stock:
+        ticker = st.sidebar.text_input("Ticker symbol", value="AAPL",
+                                       help="Any Yahoo Finance symbol: AAPL, MSFT, TSLA, ^GSPC (S&P 500), BTC-USD.")
+        c1, c2 = st.sidebar.columns(2)
+        period = c1.selectbox("History", list(stocks.PERIODS), index=1)
+        interval = c2.selectbox("Interval", list(stocks.INTERVALS))
+        with st.spinner(f"Downloading {ticker.upper()} prices..."):
+            raw = get_prices(ticker.strip().upper(), stocks.PERIODS[period], stocks.INTERVALS[interval])
+        st.sidebar.caption("Prices are adjusted for splits and dividends. Source: Yahoo Finance.")
+    elif source == "Upload a CSV":
         upload = st.sidebar.file_uploader("CSV file", type=["csv", "txt"],
                                           help="One row per time period: a date column and at least one numeric column.")
         if upload is None:
@@ -124,10 +141,12 @@ series = series.iloc[-last_n:]
 
 st.sidebar.header("2. Forecast set-up")
 freq = report["frequency"]
-horizon = st.sidebar.number_input("Forecast horizon (steps)", 1, 365, value=min(12 if freq != "D" else 28, len(series) // 4),
+default_h = {"D": 28, "B": 20}.get(freq, 12)
+horizon = st.sidebar.number_input("Forecast horizon (steps)", 1, 365, value=max(1, min(default_h, len(series) // 4)),
                                   help="How many periods ahead to forecast. The same number of periods is held out as the test set.")
-season = st.sidebar.number_input("Season length", 1, 366, value=data.suggested_season(freq),
-                                 help="Periods in one seasonal cycle: 12 for monthly data, 7 for daily, 4 for quarterly, 1 for none.")
+season = st.sidebar.number_input("Season length", 1, 366, value=1 if is_stock else data.suggested_season(freq),
+                                 help="Periods in one seasonal cycle: 12 for monthly data, 7 for daily, 5 for trading days, "
+                                      "4 for quarterly, 1 for none. Stock prices have no reliable seasonality, so they default to 1.")
 log = st.sidebar.checkbox("Log-transform the target", value=False,
                           help="Fit on log(y), then convert back. Helps when the seasonal swings grow with the level.")
 if log and (series <= 0).any():
@@ -139,7 +158,7 @@ chosen = []
 for family in ["Benchmark", "Econometric", "Machine learning"]:
     st.sidebar.caption(family)
     for name, (_, fam, desc) in MODELS.items():
-        if fam == family and st.sidebar.checkbox(name, value=name != "Naive", help=desc):
+        if fam == family and st.sidebar.checkbox(name, value=(name != "Seasonal Naive") if is_stock else (name != "Naive"), help=desc):
             chosen.append(name)
 
 options = {}
@@ -162,12 +181,19 @@ with st.sidebar.expander("Model settings"):
     for m in ("Random Forest", "Gradient Boosting"):
         options[m] = dict(n_lags=n_lags, difference=diff, n_estimators=trees)
 
-benchmark = "Seasonal Naive" if "Seasonal Naive" in chosen else ("Naive" if "Naive" in chosen else None)
+# With no seasonality (season 1) Seasonal Naive is the same as Naive, so Naive is the benchmark.
+_bench_order = ["Naive", "Seasonal Naive"] if season == 1 else ["Seasonal Naive", "Naive"]
+benchmark = next((m for m in _bench_order if m in chosen), None)
 
 # ------------------------------------------------------------------ page
 st.title("📈 Forecasting Studio")
 st.caption(f"**{target_col}** · {len(series)} periods from {series.index[0]:%Y-%m-%d} to "
            f"{series.index[-1]:%Y-%m-%d} · frequency: {freq}")
+
+if is_stock:
+    st.info(f"**{ticker.strip().upper()} {target_col.lower()} price.** Stock prices behave close to a *random walk*: "
+            "the best guess for the next price is roughly the last one. Expect the **Naive** model to be hard to beat. "
+            "If it wins, that is a real finding about markets, not a bug. Not investment advice.")
 
 tab_data, tab_results, tab_future, tab_about = st.tabs(["🔍 Data & EDA", "🏁 Model comparison", "🔮 Future forecast", "ℹ️ About"])
 
@@ -262,7 +288,7 @@ def results_tab() -> dict:
                  width="stretch", hide_index=True)
     st.caption("**RMSE** and **MAE** are in the units of the data (lower is better; RMSE punishes big misses more). "
                "**MAPE** is the average miss as a percentage of the actual value. "
-               "**vs benchmark** compares RMSE with the seasonal-naive forecast: a model that can't beat it isn't adding value.")
+               f"**vs benchmark** compares RMSE with the {benchmark or 'benchmark'} forecast: a model that can't beat it isn't adding value.")
 
     st.subheader("All models on the test period")
     fig = go.Figure()

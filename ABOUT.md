@@ -8,6 +8,10 @@ benchmark, econometric and machine-learning forecasts on data the models have no
   are averaged. If dates are missing from a regular calendar, they are added back as missing values.
 - **Missing values** are handled with the method you choose: *interpolate* (default), *forward fill* or *drop*.
 - **Date range**: the "last N periods" slider keeps only recent history.
+- **Stock prices**: type a ticker and the app downloads its price history from Yahoo Finance
+  (adjusted for splits and dividends). Daily prices are on trading days, so market holidays show up
+  as missing dates and are filled by interpolation. Stock prices are close to a *random walk*, so
+  the **Naive** model is the benchmark and is often the hardest to beat.
 - **Samples**: the classic *Air Passengers* series (monthly airline passengers, 1949–1960: trend and growing
   seasonality) and a synthetic *daily store sales* series (weekly pattern and a few gaps).
 

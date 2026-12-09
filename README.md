@@ -7,6 +7,10 @@ Forest, Gradient Boosting on lag features I built myself).
 
 ## Features
 - **Upload a CSV** (comma, semicolon, tab or pipe separated) or use one of two sample datasets.
+- **Stock prices**: type any Yahoo Finance ticker (AAPL, MSFT, ^GSPC, BTC-USD), pick 1-10 years of
+  history and daily, weekly or monthly prices, and forecast the close (or open, high, low, volume).
+  Prices are adjusted for splits and dividends. Daily data is treated as trading days; market
+  holidays are filled by interpolation. An unfinished week or month is dropped.
 - **Pick the date column and numeric target**; the app suggests columns that look like dates and numbers.
 - **Cleaning**: dates parsed and sorted, duplicate dates averaged, missing dates filled in on a
   regular calendar, missing values handled by *interpolate*, *forward fill* or *drop* (your choice).
@@ -55,6 +59,7 @@ forecasting/
   models.py             All models behind one interface: model(y, horizon, season, **options)
   metrics.py            RMSE, MAE, MAPE, interval coverage, comparison table
   eda.py                Decomposition, ACF, ADF/KPSS stationarity tests
+  stocks.py             Price download from Yahoo Finance (yfinance)
 data/
   air_passengers.csv    Monthly airline passengers 1949-1960 (Box & Jenkins)
   daily_sales.csv       Synthetic daily sales with a weekly pattern and missing values
@@ -101,7 +106,14 @@ Models are ranked by RMSE.
 Every model beats the benchmark by more than half. A single 12-month holdout is one test, though, so
 the gaps between the top three may not hold on another year.
 
+### Stock prices: a fair test
+Stock prices behave close to a random walk, so the **Naive** forecast (tomorrow = today) is the
+benchmark for them, and season length defaults to 1 (no seasonality). On two years of daily AAPL
+prices with a 20-day test, Naive was best and every other model was worse (SARIMA 6% worse, the tree
+models about twice as bad). That is the expected result, and a useful one to explain.
+
 ## Limitations
+- Stock prices need an internet connection to Yahoo Finance; Yahoo sometimes rate-limits requests.
 - One holdout split, not a rolling back-test.
 - One series at a time, no external regressors.
 - SARIMA orders are set by hand (no auto search).
