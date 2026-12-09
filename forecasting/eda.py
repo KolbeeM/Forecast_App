@@ -6,7 +6,7 @@ import warnings
 import numpy as np
 import pandas as pd
 from statsmodels.tsa.seasonal import seasonal_decompose
-from statsmodels.tsa.stattools import acf, adfuller, kpss
+from statsmodels.tsa.stattools import acf, adfuller, kpss, pacf
 
 
 def decompose(s: pd.Series, season: int):
@@ -20,6 +20,12 @@ def autocorrelation(s: pd.Series, nlags: int) -> tuple[np.ndarray, float]:
     """ACF values and the approximate 95% significance bound."""
     nlags = min(nlags, len(s) // 2 - 1)
     return acf(s, nlags=nlags), 1.96 / np.sqrt(len(s))
+
+
+def partial_autocorrelation(s: pd.Series, nlags: int) -> tuple[np.ndarray, float]:
+    """PACF values and the approximate 95% significance bound."""
+    nlags = min(nlags, len(s) // 2 - 1)
+    return pacf(s, nlags=nlags, method="ywm"), 1.96 / np.sqrt(len(s))
 
 
 def stationarity(s: pd.Series) -> dict:

@@ -3,14 +3,18 @@
 Every model has the same signature: ``model(y, horizon, season, **options)``,
 where ``y`` is a 1-D numpy array of training values. It returns a dict with
 ``forecast`` (array of length ``horizon``) and, where the model provides them,
-``lower`` / ``upper`` 95% prediction bounds.
+``lower`` / ``upper`` 95% prediction bounds. ``resid`` holds the one-step-ahead
+residuals on the training data (used for the residual diagnostics), and the
+ML models also return ``importance`` (feature name -> importance).
 """
 from __future__ import annotations
 
 import warnings
 
 import numpy as np
+from sklearn.base import clone
 from sklearn.ensemble import GradientBoostingRegressor, RandomForestRegressor
+from sklearn.model_selection import KFold, cross_val_predict
 from statsmodels.tsa.holtwinters import ExponentialSmoothing
 from statsmodels.tsa.statespace.sarimax import SARIMAX
 
@@ -18,7 +22,7 @@ from statsmodels.tsa.statespace.sarimax import SARIMAX
 # ---------------------------------------------------------------- benchmarks
 def naive(y, horizon, season, **_):
     """Repeat the last observed value."""
-    return {"forecast": np.repeat(y[-1], horizon)}
+    return {"forecast": np.repeat(y[-1], horizon), "resid": np.diff(y)}
 
 
 def seasonal_naive(y, horizon, season, **_):
@@ -26,7 +30,7 @@ def seasonal_naive(y, horizon, season, **_):
     if season <= 1 or len(y) < season:
         return naive(y, horizon, season)
     last = y[-season:]
-    return {"forecast": np.array([last[i % season] for i in range(horizon)])}
+    return {"forecast": np.array([last[i % season] for i in range(horizon)]), "resid": y[season:] - y[:-season]}
 
 
 # -------------------------------------------------------------- econometric
@@ -42,7 +46,7 @@ def holt_winters(y, horizon, season, trend="add", seasonal="add", damped=False, 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         fit = model.fit()
-    return {"forecast": np.asarray(fit.forecast(horizon))}
+    return {"forecast": np.asarray(fit.forecast(horizon)), "resid": np.asarray(y - fit.fittedvalues)}
 
 
 def sarima(y, horizon, season, order=(1, 1, 1), seasonal_order=(0, 1, 1), **_):
@@ -55,7 +59,9 @@ def sarima(y, horizon, season, order=(1, 1, 1), seasonal_order=(0, 1, 1), **_):
         fit = model.fit(disp=False)
     pred = fit.get_forecast(horizon)
     ci = np.asarray(pred.conf_int(alpha=0.05))
-    return {"forecast": np.asarray(pred.predicted_mean), "lower": ci[:, 0], "upper": ci[:, 1]}
+    burn = order[1] + s_order[1] * s_order[3]  # the first residuals are start-up noise from differencing
+    return {"forecast": np.asarray(pred.predicted_mean), "lower": ci[:, 0], "upper": ci[:, 1],
+            "resid": np.asarray(fit.resid)[burn:]}
 
 
 # ------------------------------------------------------- machine learning
@@ -69,6 +75,11 @@ def make_features(history: np.ndarray, n_lags: int, season: int, position: int) 
     roll3 = float(np.mean(history[-3:]))
     roll_s = float(np.mean(history[-max(season, 2):]))
     return lags + [roll3, roll_s, position % max(season, 1)]
+
+
+def feature_names(n_lags: int) -> list[str]:
+    """Names matching the columns that make_features returns."""
+    return [f"lag_{i}" for i in range(1, n_lags + 1)] + ["rolling_mean_3", "rolling_mean_season", "season_position"]
 
 
 def _ml_forecast(regressor, y, horizon, season, n_lags=12, difference=True):
@@ -87,6 +98,13 @@ def _ml_forecast(regressor, y, horizon, season, n_lags=12, difference=True):
     X = [make_features(series[:t], n_lags, season, t + offset) for t in range(start, len(series))]
     target = series[start:]
     regressor.fit(np.array(X), target)
+    # Honest residuals, never from rows a model trained on: out-of-bag predictions
+    # for the random forest, 5-fold blocked cross-validation for gradient boosting
+    # (its in-sample residuals are near zero because it memorises the training data).
+    fitted = getattr(regressor, "oob_prediction_", None)
+    if fitted is None:
+        fitted = cross_val_predict(clone(regressor), np.array(X), target, cv=KFold(5))
+    resid = target - fitted
 
     history = list(series)
     preds = []
@@ -99,12 +117,14 @@ def _ml_forecast(regressor, y, horizon, season, n_lags=12, difference=True):
     preds = np.array(preds)
     if difference:
         preds = y[-1] + np.cumsum(preds)
-    return {"forecast": preds}
+    importance = dict(zip(feature_names(n_lags), regressor.feature_importances_))
+    return {"forecast": preds, "resid": resid, "importance": importance}
 
 
 def random_forest(y, horizon, season, n_lags=12, difference=True, n_estimators=300, **_):
     """Random forest on hand-built lag features (scikit-learn)."""
-    reg = RandomForestRegressor(n_estimators=n_estimators, min_samples_leaf=2, random_state=42, n_jobs=-1)
+    reg = RandomForestRegressor(n_estimators=n_estimators, min_samples_leaf=2, random_state=42,
+                                oob_score=True, n_jobs=-1)
     return _ml_forecast(reg, y, horizon, season, n_lags, difference)
 
 

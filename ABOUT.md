@@ -15,10 +15,22 @@ benchmark, econometric and machine-learning forecasts on data the models have no
 - **Samples**: the classic *Air Passengers* series (monthly airline passengers, 1949–1960: trend and growing
   seasonality) and a synthetic *daily store sales* series (weekly pattern and a few gaps).
 
-### How the data is split
-A **simple holdout**: the last *h* periods (*h* = the forecast horizon) are the **test set**. Every model is
-trained only on the periods before them, forecasts *h* steps ahead, and is scored against the real values.
+### How the models are tested
+1. The last *h* periods (*h* = the forecast horizon) are the **holdout**, set aside until the end.
+2. A **rolling back-test** runs inside the training data: each model is refit on a growing window and
+   forecasts the next *h* periods, several times (the *Back-test windows* slider). The **Back-test** tab
+   ranks the models by their average error over these windows.
+3. The back-test also picks the **ensemble** (the average of the top 3 models) and sizes each model's
+   **prediction bands**.
+4. Finally every model is fit on all the training data and scored **once** on the holdout.
+
 The **Future forecast** tab then refits the chosen model on all the data and forecasts past the end.
+
+### Prediction bands
+Each model's 80% and 95% bands come from its own back-test errors. Errors grow with the forecast step,
+roughly like √step, so each error is divided by √step, the 80th / 95th percentile of their sizes is
+taken, and the band is that width times √step. No normal distribution is assumed. The comparison
+table shows how many actual values fell inside: close to 80% and 95% means the bands are honest.
 
 ### The models
 | Model | Type | How it works |
@@ -53,7 +65,18 @@ Models are ranked by RMSE. One holdout is a single test, so small differences be
 - The **shaded band** (SARIMA) is the 95% prediction interval. About 95% of actual values should fall inside it;
   the caption under the plot says how many did.
 
+### Diagnostics tab
+- **Residuals** are each model's one-step-ahead errors on the training data. Good residuals look like
+  random noise. For the random forest they are out-of-bag; for gradient boosting, cross-validated.
+- **Ljung-Box test**: p ≥ 0.05 means no pattern is left; p < 0.05 means the model missed something.
+- **Feature importance** shows which features the tree models rely on most.
+
+### Show me the code
+The expander under the comparison table prints a standalone Python script for any model with the
+current settings. It reproduces the app's holdout numbers.
+
 ### EDA tab
 - **ADF and KPSS tests** check stationarity (they have opposite null hypotheses, so they're read together).
 - **ACF**: spikes at multiples of the season length mean seasonality; slow decay means a trend.
+- **PACF**: where it cuts off hints at the AR order *p* for ARIMA.
 - **Decomposition** splits the series into trend, seasonality and residual.

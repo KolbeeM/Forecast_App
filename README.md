@@ -23,18 +23,25 @@ Forest, Gradient Boosting on lag features I built myself).
   - Machine learning (scikit-learn): Random Forest, Gradient Boosting
 - **Evaluation**: RMSE, MAE and MAPE for every model in one ranked table, with each model's
   improvement over the seasonal-naive benchmark; a combined plot and an actual-vs-forecast plot per model.
-- **Extras**
-  - Tabs: Data & EDA, Model comparison, Future forecast, About
-  - Light and dark mode: follows the device setting, or pick one in the ⋮ menu (top right);
-    charts and tables are coloured to read well in both
-  - EDA: ACF plot, trend/season/residual decomposition, ADF and KPSS stationarity tests with a
-    plain-language verdict
-  - Optional log transform
-  - 95% prediction intervals for SARIMA, and how many actuals fall inside them
-  - Future forecast: refit the best model on all the data and forecast past the end of the series
-  - CSV downloads of the cleaned data and the forecasts
-  - Clear error messages for bad input: empty or non-text files, no date column, non-numeric target,
-    too few rows for the horizon. A model that fails is skipped with a warning; the app keeps running.
+- **Robustness**: clear error messages for bad input (empty or non-text files, no date column,
+  non-numeric target, too few rows for the horizon). A model that fails is skipped with a warning.
+- **Light and dark mode**: follows the device setting, or pick one in the ⋮ menu (top right).
+
+## Beyond the basics (creative features)
+| Feature | Where | What it does and why |
+|---|---|---|
+| **Rolling back-test + leaderboard** | Back-test tab | Every model is refit on 0–6 earlier windows inside the training data (expanding window). The leaderboard averages RMSE/MAE/MAPE, shows how much each model's error varies between windows, and counts windows won. One test can be luck; several can't. |
+| **Untouched holdout** | Model comparison | All choices (ranking, ensemble members, interval widths) use only the back-test. The holdout is scored once at the end, so its numbers are honest. |
+| **Ensemble of the top 3** | Model comparison | Averages the three best non-benchmark models from the back-test. Errors of different models partly cancel. |
+| **Prediction bands for every model** | Model comparison, Future | 80% and 95% bands sized from each model's own back-test errors (scaled by √step), with no normal distribution assumed: an empirical, conformal-style interval. The table reports how many actual values fell inside, and SARIMA's model-based interval is compared with it. |
+| **Error by forecast step** | Back-test tab | How fast each model's error grows the further ahead it forecasts. |
+| **Residual diagnostics** | Diagnostics tab | Residual plot, histogram, residual ACF and a Ljung-Box test with a plain-language verdict. Residuals are honest: out-of-bag for the random forest, cross-validated for gradient boosting. Spots residuals that grow with the level and suggests the log transform. |
+| **Feature importance** | Diagnostics tab | Which lag or rolling feature the tree models rely on, e.g. on Air Passengers `lag_12` (same month last year) dominates: the model found the seasonality by itself. |
+| **Plain-English summary** | Model comparison | A rule-based write-up of the results: benchmark, back-test agreement, ensemble, band calibration, residuals. No AI service or API key. |
+| **Show me the code** | Model comparison | A standalone script that reproduces any model's holdout result with plain statsmodels / scikit-learn; it matches the app's RMSE exactly. |
+| **EDA** | Data & EDA | ACF, PACF, decomposition, ADF and KPSS stationarity tests with a verdict. |
+| **Stock prices** | Sidebar | Live prices for any ticker; shows why the naive forecast is so hard to beat on markets. |
+| Also | | Log transform, custom SARIMA orders, future forecast past the data, CSV downloads, dark mode. |
 
 ## Run it locally
 ```bash
@@ -58,7 +65,10 @@ forecasting/
   data.py               CSV loading, column detection, cleaning, frequency detection, train/test split
   models.py             All models behind one interface: model(y, horizon, season, **options)
   metrics.py            RMSE, MAE, MAPE, interval coverage, comparison table
-  eda.py                Decomposition, ACF, ADF/KPSS stationarity tests
+  evaluation.py         Rolling back-test, leaderboard, ensemble, empirical intervals, Ljung-Box
+  narrative.py          Rule-based plain-English summary of the results
+  codegen.py            'Show me the code': standalone script for one model
+  eda.py                Decomposition, ACF, PACF, ADF/KPSS stationarity tests
   stocks.py             Price download from Yahoo Finance (yfinance)
 data/
   air_passengers.csv    Monthly airline passengers 1949-1960 (Box & Jenkins)
@@ -68,10 +78,20 @@ requirements.txt
 
 ## Method
 
-### Data split
-A simple **holdout**: the last *h* periods (*h* = the horizon) are the test set. Each model is
-trained on everything before them and forecasts all *h* steps at once, so the test mimics real use.
-Models never see the test data.
+### Data split and evaluation
+```
+|------------------- training data -------------------|--- holdout ---|
+| fit         | bt 1 |                                                  back-test window 1
+| fit                | bt 2 |                                           back-test window 2
+| fit                       | bt 3 |                                    back-test window 3
+```
+1. **Holdout**: the last *h* periods (*h* = the horizon) are set aside.
+2. **Rolling back-test** inside the training data: each model is refit on an expanding window and
+   forecasts the next *h* periods, several times. This ranks the models, picks the ensemble and sizes
+   the prediction bands.
+3. Every model is fit on all the training data and scored **once** on the holdout.
+
+Each forecast covers all *h* steps at once, like real use.
 
 ### Models and why
 | Model | Why it's here |
@@ -114,6 +134,7 @@ models about twice as bad). That is the expected result, and a useful one to exp
 
 ## Limitations
 - Stock prices need an internet connection to Yahoo Finance; Yahoo sometimes rate-limits requests.
-- One holdout split, not a rolling back-test.
+- The ensemble's back-test score is slightly optimistic (its members are picked on the same windows);
+  its holdout score is the fair one.
 - One series at a time, no external regressors.
 - SARIMA orders are set by hand (no auto search).
