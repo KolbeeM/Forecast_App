@@ -45,8 +45,8 @@ Forest, Gradient Boosting on lag features I built myself).
 
 ## Run it locally
 ```bash
-git clone <your-repo-url>
-cd forecast-app
+git clone https://github.com/KolbeeM/Forecast_App.git
+cd Forecast_App
 pip install -r requirements.txt
 streamlit run app.py
 ```
